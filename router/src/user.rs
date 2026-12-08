@@ -54,8 +54,8 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::{DateTime, Utc};
 use clap::{Args, Subcommand};
+use jiff_sqlx::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -312,7 +312,7 @@ pub struct Credential {
     pub token_type: String,
     pub scope: String,
     pub key_name: String,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 impl Credential {
@@ -581,7 +581,7 @@ async fn login_command(
         token_type: token.token_type.unwrap_or_else(|| "bearer".to_owned()),
         scope: token.scope.unwrap_or_else(|| "inference".to_owned()),
         key_name,
-        created_at: Utc::now(),
+        created_at: jiff::Timestamp::now().into(),
     };
     let path = store.save(&credential).failing(Failure::Runtime)?;
 
@@ -826,7 +826,7 @@ fn whoami_command(store: &CredentialStore, output: &Output) -> Result<(), CliErr
         output.line(&format!("Scope:       {}", credential.scope));
         output.line(&format!("Key name:    {}", credential.key_name));
         output.line(&format!("Fingerprint: {}", credential.fingerprint()));
-        output.line(&format!("Logged in:   {}", credential.created_at));
+        output.line(&format!("Logged in:   {}", credential.created_at.to_jiff()));
         output.line(&format!("Credential:  {}", path.display()));
     }
     Ok(())
@@ -1083,7 +1083,7 @@ mod tests {
             token_type: "bearer".to_owned(),
             scope: "inference".to_owned(),
             key_name: "test".to_owned(),
-            created_at: Utc::now(),
+            created_at: jiff::Timestamp::now().into(),
         };
         let fingerprint = credential.fingerprint();
         assert_eq!(fingerprint, credential.fingerprint());

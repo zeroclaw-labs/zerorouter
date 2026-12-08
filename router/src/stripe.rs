@@ -304,7 +304,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use chrono::Utc;
 use hmac::{Hmac, Mac};
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 use serde::Deserialize;
@@ -1909,7 +1908,7 @@ async fn stripe_webhook(
         signature,
         &stripe.webhook_secret,
         WEBHOOK_TOLERANCE,
-        Utc::now().timestamp(),
+        jiff::Timestamp::now().as_second(),
     ) {
         tracing::warn!(%reason, "stripe webhook rejected: signature verification failed");
         return Err(StripeHttpError::InvalidSignature);

@@ -22,7 +22,6 @@ use axum::{
     response::{IntoResponse, Response, Sse, sse::Event, sse::KeepAlive},
     routing::{get, post},
 };
-use chrono::Utc;
 use futures_util::StreamExt;
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -464,7 +463,8 @@ fn build_attempt(
     validator_kind: Option<&'static str>,
 ) -> AttemptRecord {
     let latency_ms = i32::try_from(attempt_started.elapsed().as_millis()).unwrap_or(i32::MAX);
-    let started_at = Utc::now() - chrono::Duration::milliseconds(i64::from(latency_ms));
+    let started_at =
+        (jiff::Timestamp::now() - jiff::SignedDuration::from_millis(i64::from(latency_ms))).into();
     // `and_then`, not `map`: a candidate whose rates cannot be priced leaves
     // this NULL — the ledger's word for "not captured", which also flips the
     // row's `attempts_cost_basis_complete` FALSE so the COGS sum is read as the

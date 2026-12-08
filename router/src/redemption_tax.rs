@@ -306,7 +306,7 @@ pub async fn run_redemption_tax_sweep_once(
 async fn enroll_users(pool: &PgPool) {
     let result = async {
         let mut transaction = pool.begin().await?;
-        let activation = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        let activation = sqlx::query_scalar::<_, Option<jiff_sqlx::Timestamp>>(
             "SELECT MIN(redemption_tax_enrolled_at) FROM users",
         )
         .fetch_one(&mut *transaction)
@@ -324,7 +324,7 @@ async fn enroll_users(pool: &PgPool) {
             WHERE u.redemption_tax_enrolled_at IS NULL
             "#,
         )
-        .bind(activation.unwrap_or_else(chrono::Utc::now))
+        .bind(activation.unwrap_or_else(|| jiff::Timestamp::now().into()))
         .execute(&mut *transaction)
         .await?
         .rows_affected();

@@ -454,7 +454,7 @@ async fn write_off_zeroes_the_receivable_exactly_and_does_not_unfreeze() {
     freeze_account(&pool, user, FreezeReason::Dispute)
         .await
         .expect("dispute freeze should apply");
-    let frozen_at_before = query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+    let frozen_at_before = query_scalar::<_, Option<jiff_sqlx::Timestamp>>(
         "SELECT frozen_at FROM users WHERE id = $1",
     )
     .bind(user)
@@ -510,7 +510,7 @@ async fn write_off_zeroes_the_receivable_exactly_and_does_not_unfreeze() {
     assert_eq!(report["frozen_before"], true);
     assert_eq!(report["frozen"], true);
     assert_eq!(report["frozen_reason"], "dispute");
-    let frozen_at_after = query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+    let frozen_at_after = query_scalar::<_, Option<jiff_sqlx::Timestamp>>(
         "SELECT frozen_at FROM users WHERE id = $1",
     )
     .bind(user)
@@ -1033,16 +1033,14 @@ async fn release_reservation_resolves_an_intentless_row_and_records_why() {
         "a released row must leave the operator queue"
     );
     // The record is on the row, not in a terminal transcript.
-    let (released_at, note) = sqlx_core::query_as::query_as::<
-        _,
-        (Option<chrono::DateTime<chrono::Utc>>, Option<String>),
-    >(
-        "SELECT released_at, released_note FROM usage_reservations WHERE id = $1",
-    )
-    .bind(request_id)
-    .fetch_one(&pool)
-    .await
-    .expect("the released row should still exist");
+    let (released_at, note) =
+        sqlx_core::query_as::query_as::<_, (Option<jiff_sqlx::Timestamp>, Option<String>)>(
+            "SELECT released_at, released_note FROM usage_reservations WHERE id = $1",
+        )
+        .bind(request_id)
+        .fetch_one(&pool)
+        .await
+        .expect("the released row should still exist");
     assert!(released_at.is_some(), "the release records when");
     assert_eq!(
         note.as_deref(),

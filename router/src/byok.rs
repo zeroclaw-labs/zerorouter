@@ -377,8 +377,8 @@ pub struct StoredKey {
     /// The credential's last four characters — the affordance every provider
     /// dashboard uses, and how a customer tells two of their own keys apart.
     pub last4: String,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub last_used_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub created_at: jiff_sqlx::Timestamp,
+    pub last_used_at: Option<jiff_sqlx::Timestamp>,
     /// Whether the customer has asked ZeroRouter to retry on its OWN credential
     /// when this key fails upstream (migration 0028).
     ///
@@ -475,9 +475,8 @@ pub async fn attach_key(
     // outage, and the reverse default — carrying an opt-in onto a key attached
     // by someone who never asked for one — cannot happen either, because a
     // brand-new row takes the column's FALSE default.
-    let (created_at, fallback_enabled) =
-        sqlx::query_as::<_, (chrono::DateTime<chrono::Utc>, bool)>(
-            r#"
+    let (created_at, fallback_enabled) = sqlx::query_as::<_, (jiff_sqlx::Timestamp, bool)>(
+        r#"
         INSERT INTO byok_provider_keys (
             user_id, provider, sealed_credential, fingerprint, last4
         )
@@ -490,14 +489,14 @@ pub async fn attach_key(
             last_used_at      = NULL
         RETURNING created_at, fallback_enabled
         "#,
-        )
-        .bind(user_id)
-        .bind(provider)
-        .bind(&sealed)
-        .bind(&fingerprint)
-        .bind(&last4)
-        .fetch_one(pool)
-        .await?;
+    )
+    .bind(user_id)
+    .bind(provider)
+    .bind(&sealed)
+    .bind(&fingerprint)
+    .bind(&last4)
+    .fetch_one(pool)
+    .await?;
     Ok(StoredKey {
         provider: provider.to_owned(),
         fingerprint,
@@ -543,8 +542,8 @@ pub async fn list_keys(pool: &PgPool, user_id: Uuid) -> Result<Vec<StoredKey>, s
             String,
             String,
             String,
-            chrono::DateTime<chrono::Utc>,
-            Option<chrono::DateTime<chrono::Utc>>,
+            jiff_sqlx::Timestamp,
+            Option<jiff_sqlx::Timestamp>,
             bool,
         ),
     >(

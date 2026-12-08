@@ -1,6 +1,6 @@
 use std::{collections::HashMap, time::Duration};
 
-use chrono::{DateTime, Utc};
+use jiff_sqlx::Timestamp;
 use sha2::{Digest, Sha256};
 use tokio::{sync::RwLock, time::Instant};
 use uuid::Uuid;
@@ -98,7 +98,7 @@ impl KeyAuthenticator {
                 String,
                 bool,
                 Option<String>,
-                Option<DateTime<Utc>>,
+                Option<Timestamp>,
                 String,
             ),
         >(
@@ -121,8 +121,8 @@ impl KeyAuthenticator {
         // independently and authoritatively in its own row-locked predicate;
         // this arm is what keeps the 30-second cache from being a way to hold
         // a lapsed key open, not the enforcement point itself.
-        let expired = |expires_at: Option<DateTime<Utc>>| {
-            expires_at.is_some_and(|deadline| deadline <= Utc::now())
+        let expired = |expires_at: Option<Timestamp>| {
+            expires_at.is_some_and(|deadline| deadline.to_jiff() <= jiff::Timestamp::now())
         };
         let Some((id, user_id, _, _, default_priority, expires_at, retention_policy)) =
             row.filter(|row| syntactically_valid && hashes_match && !row.3 && !expired(row.5))
@@ -153,9 +153,10 @@ impl KeyAuthenticator {
         // the same direction the disablement contract already runs in.
         let ttl = match expires_at {
             None => CACHE_TTL,
-            Some(deadline) => (deadline - Utc::now())
-                .to_std()
-                .map_or(Duration::ZERO, |remaining| remaining.min(CACHE_TTL)),
+            Some(deadline) => {
+                Duration::try_from(deadline.to_jiff().duration_since(jiff::Timestamp::now()))
+                    .map_or(Duration::ZERO, |remaining| remaining.min(CACHE_TTL))
+            }
         };
         let mut cache = self.cache.write().await;
         cache.retain(|_, entry| entry.expires_at > now);

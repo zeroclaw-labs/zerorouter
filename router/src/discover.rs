@@ -44,7 +44,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 use crate::config::TierCatalog;
@@ -304,11 +304,11 @@ fn canonical(model: &str) -> String {
 /// longer rather than a day less, the conservative direction. `None` on
 /// anything else is deliberate: the caller keeps an undated model, so a parse
 /// that fails must look the same as an absent date, never drop the row.
-fn parse_release_date(raw: &str) -> Option<NaiveDate> {
+fn parse_release_date(raw: &str) -> Option<Date> {
     let raw = raw.trim();
-    NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+    Date::strptime("%Y-%m-%d", raw)
         .ok()
-        .or_else(|| NaiveDate::parse_from_str(&format!("{raw}-01"), "%Y-%m-%d").ok())
+        .or_else(|| Date::strptime("%Y-%m-%d", format!("{raw}-01")).ok())
 }
 
 /// A bare name split into the fixed family around a single release version, or
@@ -445,7 +445,7 @@ pub fn discover(
     catalog: &TierCatalog,
     source: &str,
     credentialed: &[(String, String)],
-    today: NaiveDate,
+    today: Date,
     new_since_days: i64,
 ) -> Vec<Candidate> {
     let providers: BTreeMap<String, SourceProvider> =
@@ -455,7 +455,7 @@ pub fn discover(
     // Each candidate carries its parsed release date alongside, for the recency
     // pass below. The date never reaches the public [`Candidate`] — it is a
     // sort/filter key, not part of the report's contract.
-    let mut scored: Vec<(Candidate, Option<NaiveDate>)> = Vec::new();
+    let mut scored: Vec<(Candidate, Option<Date>)> = Vec::new();
     // One finding per (provider, canonical model): a provider's five regional
     // spellings of one model, or its dated and undated forms, are one
     // opportunity, not five rows.
@@ -510,17 +510,19 @@ pub fn discover(
 /// failure the whole job exists to prevent — the same reason an uncomparable
 /// version degrades to `New` rather than vanishing.
 fn filter_new_by_recency(
-    scored: Vec<(Candidate, Option<NaiveDate>)>,
-    today: NaiveDate,
+    scored: Vec<(Candidate, Option<Date>)>,
+    today: Date,
     new_since_days: i64,
 ) -> Vec<Candidate> {
-    let cutoff = today - chrono::Duration::days(new_since_days.max(0));
+    let cutoff = today.saturating_sub(jiff::SignedDuration::from_hours(
+        new_since_days.max(0).saturating_mul(24),
+    ));
 
     let (new, other): (Vec<_>, Vec<_>) = scored
         .into_iter()
         .partition(|(candidate, _)| candidate.category == Category::New);
 
-    let mut fresh_new: Vec<(Candidate, Option<NaiveDate>)> = new
+    let mut fresh_new: Vec<(Candidate, Option<Date>)> = new
         .into_iter()
         // Keep an undated model (release is `None`), and any dated model on or
         // after the cutoff. `>=` makes the boundary inclusive.
@@ -551,7 +553,7 @@ fn classify(
     model: &str,
     name: &str,
     carried: &Carried,
-    release: Option<NaiveDate>,
+    release: Option<Date>,
 ) -> Candidate {
     // Cross-cloud: this exact model is carried on some OTHER provider. Checked
     // first because a twin is the most valuable thing it could be.
@@ -637,7 +639,7 @@ fn render_version(version: &[u64]) -> String {
 pub fn discover_from_inventory(
     catalog: &TierCatalog,
     source: &str,
-    today: NaiveDate,
+    today: Date,
     new_since_days: i64,
 ) -> Vec<Candidate> {
     let inventory = crate::providers::inventory_source_keys();
@@ -923,8 +925,8 @@ mod tests {
     }
 
     /// A fixed "today" for the recency-agnostic tests.
-    fn today() -> NaiveDate {
-        NaiveDate::from_ymd_opt(2026, 8, 20).expect("a valid date")
+    fn today() -> Date {
+        Date::new(2026, 8, 20).expect("a valid date")
     }
 
     /// A window wide enough that the recency pass never removes a fixture model
@@ -1217,7 +1219,7 @@ mod tests {
     #[test]
     fn the_recency_cutoff_boundary_is_exact_and_year_month_parses_as_the_first() {
         // today - 31 days = 2026-05-01 exactly, so the cutoff is 2026-05-01.
-        let today = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let today = Date::new(2026, 6, 1).unwrap();
         let source = r#"{ "xai": { "models": {
           "on-cutoff":   { "modalities": { "output": ["text"] }, "release_date": "2026-05-01" },
           "day-before":  { "modalities": { "output": ["text"] }, "release_date": "2026-04-30" },

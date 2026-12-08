@@ -27,7 +27,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff_sqlx::{Date, Timestamp};
 use rust_decimal::Decimal;
 use serde::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -246,7 +246,7 @@ struct MeResponse {
     user_id: Uuid,
     email: String,
     credit_balance_usd: Decimal,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
     /// The Stripe publishable key the SPA initializes Stripe.js with, or
     /// `null` when this deployment has no Stripe billing configured.
     ///
@@ -304,7 +304,7 @@ struct MeResponse {
 
 async fn me(State(ctx): State<WebCtx>, user: PortalUser) -> Result<Json<MeResponse>, PortalError> {
     let created_at =
-        sqlx::query_scalar::<_, DateTime<Utc>>("SELECT created_at FROM users WHERE id = $1")
+        sqlx::query_scalar::<_, Timestamp>("SELECT created_at FROM users WHERE id = $1")
             .bind(user.user_id)
             .fetch_one(&ctx.pool)
             .await?;
@@ -356,7 +356,7 @@ struct KeySummary {
     default_priority: Option<Priority>,
     /// When the key stops authenticating; `null` never expires (migration
     /// 0023). Additive, like every field below it.
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
     /// The customer's own spend cap on this key; `null` is unlimited.
     credit_limit_usd: Option<Decimal>,
     /// The cadence `credit_limit_usd` resets on; `null` never resets.
@@ -370,8 +370,8 @@ struct KeySummary {
     /// not recomputed from the ledger, so the portal cannot display a figure
     /// that disagrees with the one enforcing the limit.
     credit_limit_used_usd: Option<Decimal>,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    last_used_at: Option<Timestamp>,
 }
 
 #[derive(Serialize)]
@@ -396,12 +396,12 @@ async fn list_keys(
             Decimal,
             i32,
             Option<String>,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
             Option<Decimal>,
             Option<String>,
             Option<Decimal>,
-            DateTime<Utc>,
-            Option<DateTime<Utc>>,
+            Timestamp,
+            Option<Timestamp>,
         ),
     >(sqlx::AssertSqlSafe(format!(
         r#"
@@ -479,7 +479,7 @@ struct CreateKeyRequest {
     /// would silently produce a different expiry than the one the customer was
     /// shown. It is also the shape the column stores, so nothing between the
     /// dialog and the row reinterprets it.
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
     /// The customer's own spend cap for this key; absent is unlimited.
     credit_limit_usd: Option<Decimal>,
     /// Absent means the limit never resets (a lifetime cap on the key), which
@@ -492,7 +492,7 @@ struct ValidatedNewKey {
     spend_cap_usd: Option<Decimal>,
     velocity_cap_tokens_per_min: Option<i32>,
     default_priority: Option<Priority>,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
     credit_limit_usd: Option<Decimal>,
     credit_limit_window: Option<CreditLimitWindow>,
 }
@@ -543,7 +543,10 @@ fn validate_new_key(request: &CreateKeyRequest) -> Result<ValidatedNewKey, Porta
     // the customer sees the key refused immediately rather than silently
     // getting more time than they asked for — so it is left as a validation
     // nicety rather than made authoritative.
-    if request.expires_at.is_some_and(|at| at <= Utc::now()) {
+    if request
+        .expires_at
+        .is_some_and(|at| at.to_jiff() <= jiff::Timestamp::now())
+    {
         return Err(PortalError::InvalidRequest(
             "expires_at must be in the future",
         ));
@@ -598,15 +601,15 @@ struct CreatedKeyResponse {
     /// The 0023 fields echoed back exactly as stored, so the dialog can show
     /// the customer the expiry the server actually recorded rather than the one
     /// the browser computed.
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
     credit_limit_usd: Option<Decimal>,
     credit_limit_window: Option<CreditLimitWindow>,
     /// Always `0` for a key with a limit and `null` for one without: a key that
     /// has just been minted has spent nothing. Present so a freshly created key
     /// has the same shape as a listed one and the SPA needs no second branch.
     credit_limit_used_usd: Option<Decimal>,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    last_used_at: Option<Timestamp>,
 }
 
 async fn create_key(
@@ -684,7 +687,7 @@ async fn create_key(
         .await?;
     }
     let (spend_cap_usd, velocity_cap_tokens_per_min, created_at) =
-        sqlx::query_as::<_, (Decimal, i32, DateTime<Utc>)>(
+        sqlx::query_as::<_, (Decimal, i32, Timestamp)>(
             r#"
             SELECT spend_cap_usd, velocity_cap_tokens_per_min, created_at
             FROM api_keys
@@ -897,7 +900,7 @@ async fn ensure_playground_key(
     .execute(&mut *transaction)
     .await?;
     let (spend_cap_usd, velocity_cap_tokens_per_min, created_at) =
-        sqlx::query_as::<_, (Decimal, i32, DateTime<Utc>)>(
+        sqlx::query_as::<_, (Decimal, i32, Timestamp)>(
             r#"
             SELECT spend_cap_usd, velocity_cap_tokens_per_min, created_at
             FROM api_keys
@@ -954,8 +957,8 @@ struct ByokKeySummary {
     /// The trailing four characters, matching what the provider's own
     /// dashboard shows so a customer can tell which of their keys this is.
     last4: String,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    last_used_at: Option<Timestamp>,
     /// Whether this key falls back to ZeroRouter's own credential when it fails
     /// upstream (migration 0028). Returned because the consequence is a bill:
     /// a fallback attempt is charged at the FULL catalog price, so a customer
@@ -1164,7 +1167,7 @@ struct UpdateKeyRequest {
     /// presets against the clock and sends the result, so a retried or replayed
     /// edit lands on the date the customer was actually shown.
     #[serde(default, deserialize_with = "present_field")]
-    expires_at: Option<Option<DateTime<Utc>>>,
+    expires_at: Option<Option<Timestamp>>,
 }
 
 /// Wrap a present-but-possibly-null field as `Some(inner)`, so absence
@@ -1183,7 +1186,7 @@ where
 /// rather than against whichever fields the request happened to carry.
 struct KeyEdit {
     default_priority: Option<String>,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
     credit_limit_usd: Option<Decimal>,
     credit_limit_window: Option<String>,
 }
@@ -1261,7 +1264,10 @@ fn validate_key_edit(request: &UpdateKeyRequest, current: KeyEdit) -> Result<Key
     // convenience rather than a revocation, and the alternative is a customer
     // who mistyped "1 hour" losing a working key for good. `disabled` stays the
     // one-way door.
-    if after.expires_at.is_some_and(|at| at <= Utc::now()) {
+    if after
+        .expires_at
+        .is_some_and(|at| at.to_jiff() <= jiff::Timestamp::now())
+    {
         return Err(PortalError::InvalidRequest(
             "expires_at must be in the future; to stop a key now, revoke it with \
              DELETE /api/keys/{id}",
@@ -1296,7 +1302,7 @@ async fn update_key(
         _,
         (
             Option<String>,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
             Option<Decimal>,
             Option<String>,
         ),
@@ -1368,12 +1374,12 @@ async fn update_key(
             Decimal,
             i32,
             Option<String>,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
             Option<Decimal>,
             Option<String>,
             Option<Decimal>,
-            DateTime<Utc>,
-            Option<DateTime<Utc>>,
+            Timestamp,
+            Option<Timestamp>,
         ),
     >(sqlx::AssertSqlSafe(format!(
         r#"
@@ -1441,7 +1447,7 @@ struct UsageTotals {
 
 #[derive(Serialize)]
 struct DailyUsage {
-    date: NaiveDate,
+    date: Date,
     requests: i64,
     cost_usd: Decimal,
 }
@@ -1449,7 +1455,7 @@ struct DailyUsage {
 #[derive(Serialize)]
 struct RecentEvent {
     request_id: Uuid,
-    ts: DateTime<Utc>,
+    ts: Timestamp,
     tier: String,
     upstream_provider: String,
     upstream_model: String,
@@ -1502,7 +1508,7 @@ async fn usage(
         .fetch_one(&ctx.pool)
         .await?;
 
-    let daily = sqlx::query_as::<_, (NaiveDate, i64, Decimal)>(
+    let daily = sqlx::query_as::<_, (Date, i64, Decimal)>(
         r#"
         SELECT
             (usage_events.ts AT TIME ZONE 'UTC')::DATE AS day,
@@ -1532,7 +1538,7 @@ async fn usage(
         _,
         (
             Uuid,
-            DateTime<Utc>,
+            Timestamp,
             String,
             String,
             String,
@@ -1746,7 +1752,9 @@ mod tests {
     fn new_key_validation_enforces_expiry_and_credit_limit() {
         let valid = validate_new_key(&CreateKeyRequest {
             name: "contractor".to_owned(),
-            expires_at: Some(Utc::now() + chrono::Duration::days(7)),
+            expires_at: Some(
+                (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(168)).into(),
+            ),
             credit_limit_usd: Some(Decimal::from(25)),
             credit_limit_window: Some(CreditLimitWindow::Weekly),
             ..CreateKeyRequest::default()
@@ -1781,7 +1789,9 @@ mod tests {
             // Already lapsed: the key would authenticate nothing.
             CreateKeyRequest {
                 name: "ok".to_owned(),
-                expires_at: Some(Utc::now() - chrono::Duration::seconds(1)),
+                expires_at: Some(
+                    (jiff::Timestamp::now() - jiff::SignedDuration::from_secs(1)).into(),
+                ),
                 ..CreateKeyRequest::default()
             },
             // Zero is a revocation wearing a budget's clothes.
