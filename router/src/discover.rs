@@ -308,7 +308,7 @@ fn parse_release_date(raw: &str) -> Option<Date> {
     let raw = raw.trim();
     Date::strptime("%Y-%m-%d", raw)
         .ok()
-        .or_else(|| Date::strptime("%Y-%m-%d", &format!("{raw}-01")).ok())
+        .or_else(|| Date::strptime("%Y-%m-%d", format!("{raw}-01")).ok())
 }
 
 /// A bare name split into the fixed family around a single release version, or
