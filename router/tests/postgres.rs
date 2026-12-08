@@ -1697,11 +1697,11 @@ async fn legacy_timestamp_values_round_trip_through_json_and_postgres() {
     let Ok(url) = std::env::var("DATABASE_URL") else {
         return;
     };
-    let pool = zerorouter::sqlx::PgPool::connect(&url).await.unwrap();
+    let pool = PgPool::connect(&url).await.unwrap();
     // An existing credential can have a numeric offset and subsecond precision.
     let original: jiff_sqlx::Timestamp =
         serde_json::from_str(r#""2026-08-11T23:59:59.123456-07:00""#).unwrap();
-    let read = zerorouter::sqlx::query_scalar::<_, jiff_sqlx::Timestamp>("SELECT $1::timestamptz")
+    let read = query_scalar::<_, jiff_sqlx::Timestamp>("SELECT $1::timestamptz")
         .bind(original)
         .fetch_one(&pool)
         .await
@@ -1711,7 +1711,7 @@ async fn legacy_timestamp_values_round_trip_through_json_and_postgres() {
         serde_json::to_value(read).unwrap(),
         "2026-08-12T06:59:59.123456Z"
     );
-    let day = zerorouter::sqlx::query_scalar::<_, jiff_sqlx::Date>("SELECT DATE '2024-02-29'")
+    let day = query_scalar::<_, jiff_sqlx::Date>("SELECT DATE '2024-02-29'")
         .fetch_one(&pool)
         .await
         .unwrap();
