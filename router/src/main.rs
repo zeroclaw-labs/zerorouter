@@ -148,10 +148,15 @@ async fn serve() -> Result<()> {
                 // web plane to buffer (Stripe events and device/OIDC bodies are
                 // small); the inference plane keeps its own 8 MiB chat limit.
                 .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
-                .with_state(ctx),
+                .with_state(ctx.clone()),
         );
         if portal_dist.is_dir() {
-            router = router.fallback_service(portal::spa_router(&portal_dist));
+            router = router.fallback_service(portal::spa_router(&portal_dist).layer(
+                axum::middleware::from_fn_with_state(
+                    ctx,
+                    zerorouter::signup_source::capture_landing,
+                ),
+            ));
         } else {
             tracing::warn!(path = %portal_dist.display(), "portal dist directory not found; SPA disabled");
         }

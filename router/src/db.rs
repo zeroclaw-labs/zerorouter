@@ -1179,6 +1179,13 @@ fn migrator() -> Migrator {
                 SqlStr::from_static(include_str!("../migrations/0030_key_retention_policy.sql")),
                 false,
             ),
+            Migration::new(
+                31,
+                Cow::Borrowed("signup source"),
+                MigrationType::Simple,
+                SqlStr::from_static(include_str!("../migrations/0031_signup_source.sql")),
+                false,
+            ),
         ]),
         ignore_missing: false,
         locking: true,
@@ -4539,6 +4546,10 @@ mod tests {
         (
             30,
             "5370326b9210dde52c526aedceec281b79619b83e1b4adaf6d1e4cbc96ee894938feb666c8dfae813b3be3b6c56f4f72",
+        ),
+        (
+            31,
+            "574b50c16db8ffdb41c763f98b75234d273dd672df451c1728fc70b5214e9195548a37326399fb0c000693542c3ab677",
         ),
     ];
 

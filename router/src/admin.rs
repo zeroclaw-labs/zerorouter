@@ -29,6 +29,8 @@ pub enum AdminCommand {
     /// Per-provider trailing-window COGS: what each upstream account is
     /// owed, for invoice reconciliation and deposit sizing.
     Treasury(TreasuryArgs),
+    /// Count portal accounts and credit buyers by their first signup source.
+    SignupSources,
     /// What an operator needs to answer "did this customer's money land?"
     /// — balance, recent ledger, key count — without shell access to the
     /// database. Read-only.
@@ -585,6 +587,7 @@ pub async fn run(args: AdminArgs) -> Result<()> {
                 disputes_release_reservation(&pool, args).await
             }
         },
+        AdminCommand::SignupSources => signup_sources(&pool).await,
         AdminCommand::Treasury(args) => treasury(&pool, args).await,
         AdminCommand::RevokeKey(args) => revoke_key(&pool, args).await,
         AdminCommand::ListKeys(args) => list_keys(&pool, args).await,
@@ -625,6 +628,25 @@ async fn settle_owed(pool: &PgPool, args: SettleOwedArgs) -> Result<()> {
     Ok(())
 }
 
+async fn signup_sources(pool: &PgPool) -> Result<()> {
+    let rows = sqlx::query_scalar::<_, serde_json::Value>(
+        r#"
+        SELECT jsonb_build_object(
+            'source', u.signup_source,
+            'accounts', count(*),
+            'accounts_with_keys', count(*) FILTER (WHERE EXISTS
+                (SELECT 1 FROM api_keys k WHERE k.user_id = u.id)),
+            'credit_buyers', count(*) FILTER (WHERE EXISTS
+                (SELECT 1 FROM credit_ledger l WHERE l.user_id = u.id AND l.entry_type = 'purchase'))
+        )
+        FROM users u WHERE oidc_subject IS NOT NULL
+        GROUP BY u.signup_source ORDER BY count(*) DESC, u.signup_source
+        "#,
+    ).fetch_all(pool).await.context("failed to summarize signup sources")?;
+    println!("{}", serde_json::to_string_pretty(&rows)?);
+    Ok(())
+}
+
 async fn treasury(pool: &PgPool, args: TreasuryArgs) -> Result<()> {
     if args.days <= 0 {
         bail!("days must be positive")
@@ -651,16 +673,17 @@ async fn user_status(pool: &PgPool, args: UserStatusArgs) -> Result<()> {
     // answer "why is this customer being refused?", and a freeze is now one of
     // the answers. Listing every frozen account is the review workflow's job,
     // not this one's.
-    let Some((user_id, balance, frozen_at, frozen_reason)) = sqlx::query_as::<
+    let Some((user_id, balance, frozen_at, frozen_reason, signup_source)) = sqlx::query_as::<
         _,
         (
             Uuid,
             Decimal,
             Option<chrono::DateTime<chrono::Utc>>,
             Option<String>,
+            Option<serde_json::Value>,
         ),
     >(
-        "SELECT id, credit_balance_usd, frozen_at, frozen_reason FROM users WHERE email = $1",
+        "SELECT id, credit_balance_usd, frozen_at, frozen_reason, signup_source FROM users WHERE email = $1",
     )
     .bind(&email)
     .fetch_optional(pool)
@@ -693,6 +716,7 @@ async fn user_status(pool: &PgPool, args: UserStatusArgs) -> Result<()> {
         serde_json::to_string_pretty(&serde_json::json!({
             "user_id": user_id,
             "email": email,
+            "signup_source": signup_source,
             "balance_usd": balance,
             "frozen": frozen_at.is_some(),
             "frozen_at": frozen_at,

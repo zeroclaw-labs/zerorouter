@@ -102,7 +102,7 @@ below); a tier still needs at least one usable candidate.
 ### Hosted service
 
 To use the hosted deployment instead of running your own: sign in at
-[zerorouter.ai](https://zerorouter.ai), add credits, create a key, and point
+[zerorouter.ai](https://zerorouter.ai/?utm_source=github&utm_medium=readme&utm_campaign=zerorouter), add credits, create a key, and point
 any OpenAI-compatible client at `https://zerorouter.ai/v1`. Step by step:
 [`docs/getting-started-hosted.md`](docs/getting-started-hosted.md).
 
@@ -120,6 +120,11 @@ drive it as well as a person. The credential lands in
 cannot authorize — it is an inference key, not a portal session, so key and
 billing management stay in the portal for now — is spelled out in
 [`docs/USER-CLI.md`](docs/USER-CLI.md).
+
+Operators can run `zerorouter admin signup-sources` to see portal accounts,
+API-key holders, and credit buyers grouped by referring hostname and campaign.
+`admin user-status --email` includes the source for one account. A null source
+means the first visit supplied no usable source or predates collection.
 
 ### Local models (edge mode)
 

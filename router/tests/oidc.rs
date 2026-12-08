@@ -236,6 +236,51 @@ async fn mock_idp() -> String {
     issuer
 }
 
+#[tokio::test]
+async fn first_html_visit_remembers_only_the_host_and_campaign_before_login() {
+    let app = Router::new()
+        .route("/", get(|| async { axum::response::Html("portal") }))
+        .layer(axum::middleware::from_fn_with_state(
+            WebCtx::new(unreachable_pool(), web_config("https://login.example.org")),
+            zerorouter::signup_source::capture_landing,
+        ));
+    let request = Request::builder()
+        .uri("/?utm_source=github&utm_campaign=launch&unrelated=private")
+        .header(
+            header::REFERER,
+            "https://news.example.org/private/story?email=private",
+        )
+        .header(header::ACCEPT, "text/html")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let cookie = response
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(cookie.starts_with("zr_signup_source=news.example.org~github~~launch;"));
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    let next = Request::builder()
+        .uri("/?utm_source=later")
+        .header(header::COOKIE, cookie.split(';').next().unwrap())
+        .header(header::ACCEPT, "text/html")
+        .body(Body::empty())
+        .unwrap();
+    assert!(
+        app.oneshot(next)
+            .await
+            .unwrap()
+            .headers()
+            .get(header::SET_COOKIE)
+            .is_none()
+    );
+}
+
 /// Half one of the fix: the state row and its cookie both outlive a signup
 /// that detours through an inbox. At ten minutes this row was already gone
 /// when the provider redirected back.
@@ -246,7 +291,12 @@ async fn a_minted_state_outlives_the_signup_detour() {
     };
     let issuer = mock_idp().await;
 
-    let answer = send(oidc_app(pool.clone(), &issuer), SIGN_IN_PATH, None).await;
+    let answer = send(
+        oidc_app(pool.clone(), &issuer),
+        "/auth/login?utm_source=later",
+        Some("zr_signup_source=github.com~github~readme~zerorouter"),
+    )
+    .await;
     assert!(
         answer.status.is_redirection(),
         "login should redirect to the provider, got {} {}",
@@ -276,6 +326,18 @@ async fn a_minted_state_outlives_the_signup_detour() {
         .next()
         .expect("the state cookie should carry a value")
         .to_owned();
+
+    let source = query_scalar::<_, serde_json::Value>(
+        "SELECT signup_source FROM oidc_states WHERE state = $1",
+    )
+    .bind(&state)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        source,
+        json!({"referrer_host":"github.com", "utm_source":"github","utm_medium":"readme","utm_campaign":"zerorouter"})
+    );
 
     let remaining = query_scalar::<_, f64>(
         "SELECT EXTRACT(EPOCH FROM (expires_at - NOW()))::double precision

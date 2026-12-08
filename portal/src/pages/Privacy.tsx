@@ -48,6 +48,11 @@ export function Privacy() {
           account.
         </li>
         <li>
+          <strong>Signup source.</strong> A first-party cookie remembers the referring website’s
+          hostname and campaign labels for up to 24 hours while you sign up. We save those fields
+          when creating your account to understand which links lead to signups and credit purchases.
+        </li>
+        <li>
           <strong>Usage metadata.</strong> For each request we record metadata such as token counts,
           model/tier, cost, timestamps, cryptographic request hashes, and API-key identifiers. This
           metadata does <strong>not</strong> include the content of your prompts or completions.
