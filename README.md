@@ -122,7 +122,8 @@ billing management stay in the portal for now — is spelled out in
 [`docs/USER-CLI.md`](docs/USER-CLI.md).
 
 Operators can run `zerorouter admin signup-sources` to see portal accounts,
-API-key holders, and credit buyers grouped by referring hostname and campaign.
+API-key holders, accounts that started checkout in the last 30 days, and credit
+buyers grouped by referring hostname and campaign.
 `admin user-status --email` includes the source for one account. A null source
 means the first visit supplied no usable source or predates collection.
 

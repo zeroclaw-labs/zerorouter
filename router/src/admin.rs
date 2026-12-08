@@ -636,6 +636,9 @@ async fn signup_sources(pool: &PgPool) -> Result<()> {
             'accounts', count(*),
             'accounts_with_keys', count(*) FILTER (WHERE EXISTS
                 (SELECT 1 FROM api_keys k WHERE k.user_id = u.id)),
+            'accounts_starting_checkout_last_30_days', count(*) FILTER (WHERE EXISTS (
+                SELECT 1 FROM stripe_checkout_intents c
+                WHERE c.user_id = u.id AND c.created_at >= NOW() - INTERVAL '30 days')),
             'credit_buyers', count(*) FILTER (WHERE EXISTS
                 (SELECT 1 FROM credit_ledger l WHERE l.user_id = u.id AND l.entry_type = 'purchase'))
         )

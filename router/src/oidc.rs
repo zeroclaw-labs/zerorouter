@@ -727,6 +727,47 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_returning_account_keeps_its_original_signup_source() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = PgPool::connect(&url).await.unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+        let subject = Uuid::new_v4().to_string();
+        let email = format!("{subject}@example.invalid");
+        let original = serde_json::json!({"utm_source":"docs"});
+        let (user, new) = upsert_user(
+            &pool,
+            "https://issuer.example",
+            &subject,
+            &email,
+            Some(original.clone()),
+        )
+        .await
+        .unwrap();
+        assert!(new);
+        let (same, new) = upsert_user(
+            &pool,
+            "https://issuer.example",
+            &subject,
+            &email,
+            Some(serde_json::json!({"utm_source":"other"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(same, user);
+        assert!(!new);
+        let source = sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT signup_source FROM users WHERE id = $1",
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(source, original);
+    }
+
     #[test]
     fn email_normalization_trims_and_lowercases() {
         assert_eq!(
