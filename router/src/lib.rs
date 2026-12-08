@@ -26,6 +26,7 @@ pub mod responses;
 pub mod retention;
 pub mod retry;
 pub mod session;
+pub mod signup_source;
 mod sqlx;
 pub mod stripe;
 #[cfg(feature = "testing")]

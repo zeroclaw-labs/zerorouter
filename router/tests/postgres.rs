@@ -1,6 +1,5 @@
 use std::str::FromStr;
 
-use chrono::Utc;
 use rust_decimal::Decimal;
 use sqlx_core::{
     query::query, query_as::query_as, query_scalar::query_scalar, sql_str::AssertSqlSafe,
@@ -363,7 +362,7 @@ async fn settled_row_carries_estimate_and_select_telemetry() {
     let attempts = vec![
         AttemptRecord {
             attempt_no: 1,
-            started_at: Utc::now(),
+            started_at: jiff::Timestamp::now().into(),
             candidate_id: "openai/loser".to_owned(),
             upstream_provider: "openai".to_owned(),
             upstream_model: "loser-model".to_owned(),
@@ -378,7 +377,7 @@ async fn settled_row_carries_estimate_and_select_telemetry() {
         },
         AttemptRecord {
             attempt_no: 2,
-            started_at: Utc::now(),
+            started_at: jiff::Timestamp::now().into(),
             candidate_id: "openai/winner".to_owned(),
             upstream_provider: "openai".to_owned(),
             upstream_model: "winner-model".to_owned(),
@@ -600,7 +599,7 @@ async fn a_partly_unknown_attempt_cogs_sum_reports_itself_as_a_lower_bound() {
     fn loser(attempt_no: i16, tokens: AttemptTokens, cost: Option<Decimal>) -> AttemptRecord {
         AttemptRecord {
             attempt_no,
-            started_at: Utc::now(),
+            started_at: jiff::Timestamp::now().into(),
             candidate_id: format!("openai/loser-{attempt_no}"),
             upstream_provider: "openai".to_owned(),
             upstream_model: "loser-model".to_owned(),
@@ -737,7 +736,7 @@ async fn request_attempts_are_append_only_and_one_served_per_request() {
             telemetry: sentinel_telemetry(),
             attempts: vec![AttemptRecord {
                 attempt_no: 1,
-                started_at: Utc::now(),
+                started_at: jiff::Timestamp::now().into(),
                 candidate_id: "openai/winner".to_owned(),
                 upstream_provider: "openai".to_owned(),
                 upstream_model: "winner-model".to_owned(),
@@ -1295,17 +1294,17 @@ async fn migration_chain_applies_on_a_fresh_database() {
          a key attached under #103's no-fallback promise must not have it \
          revoked by a migration"
     );
-    // 30, not 25: 0013 (dispute resolution), 0014 (dispatched reservations),
+    // 0013 (dispute resolution), 0014 (dispatched reservations),
     // 0015 (released reservations), 0016 (deposit fee), 0017 (stripe observed
     // reversals), 0018 (autopay withheld state), 0019 (monthly spend rollup),
     // 0020 (usage gap and real finish reason), 0021 (autopay tax), 0022
     // (checkout intent cleanup), 0023 (key expiry and credit limits), 0024
     // (autopay tax lifecycle), 0025 (redemption tax), 0026 (byok provider
     // keys), 0027 (byok monthly allowance), 0028 (byok fallback opt in), 0029
-    // (cache write tokens) and 0030 (key retention policy) are numbered with a
+    // (cache write tokens), 0030 (key retention policy), and 0031 (signup source) have a
     // gap so 0010-0012 stay available to branches in flight.
     // The chain's head is the highest version applied, not a count of files.
-    assert_eq!(outcome.22, 30, "the chain reaches migration version 30");
+    assert_eq!(outcome.22, 31, "the chain reaches migration version 31");
 }
 
 /// Rewrite the database name in a Postgres URL, keeping any query string
@@ -1691,4 +1690,30 @@ async fn provider_cogs_split_served_from_walk_and_count_the_unpriced() {
         row.unpriced_rows, 1,
         "the basis-less row is counted, not hidden"
     );
+}
+
+#[tokio::test]
+async fn legacy_timestamp_values_round_trip_through_json_and_postgres() {
+    let Ok(url) = std::env::var("DATABASE_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    // An existing credential can have a numeric offset and subsecond precision.
+    let original: jiff_sqlx::Timestamp =
+        serde_json::from_str(r#""2026-08-11T23:59:59.123456-07:00""#).unwrap();
+    let read = query_scalar::<_, jiff_sqlx::Timestamp>("SELECT $1::timestamptz")
+        .bind(original)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(read, original);
+    assert_eq!(
+        serde_json::to_value(read).unwrap(),
+        "2026-08-12T06:59:59.123456Z"
+    );
+    let day = query_scalar::<_, jiff_sqlx::Date>("SELECT DATE '2024-02-29'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(day).unwrap(), "2024-02-29");
 }

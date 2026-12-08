@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
-use chrono::{DateTime, Utc};
+use jiff_sqlx::Timestamp;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -490,7 +490,7 @@ impl AttemptTokens {
 #[derive(Clone, Debug)]
 pub struct AttemptRecord {
     pub attempt_no: i16,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub candidate_id: String,
     pub upstream_provider: String,
     pub upstream_model: String,
@@ -1179,6 +1179,13 @@ fn migrator() -> Migrator {
                 SqlStr::from_static(include_str!("../migrations/0030_key_retention_policy.sql")),
                 false,
             ),
+            Migration::new(
+                31,
+                Cow::Borrowed("signup source"),
+                MigrationType::Simple,
+                SqlStr::from_static(include_str!("../migrations/0031_signup_source.sql")),
+                false,
+            ),
         ]),
         ignore_missing: false,
         locking: true,
@@ -1465,7 +1472,7 @@ pub async fn begin_usage_session(
     // deliberately leaves a spent-through account negative, and the freeze,
     // not the arithmetic, is what refuses it.
     let frozen =
-        sqlx::query_scalar::<_, Option<DateTime<Utc>>>("SELECT frozen_at FROM users WHERE id = $1")
+        sqlx::query_scalar::<_, Option<Timestamp>>("SELECT frozen_at FROM users WHERE id = $1")
             .bind(key.user_id)
             .fetch_optional(&mut *transaction)
             .await?;
@@ -3364,7 +3371,7 @@ pub async fn recover_quarantined_settlement(
     pool: &PgPool,
     request_id: Uuid,
 ) -> Result<SettlementRecovery, sqlx::Error> {
-    let owed = sqlx::query_as::<_, (Uuid, Uuid, String, Option<DateTime<Utc>>)>(
+    let owed = sqlx::query_as::<_, (Uuid, Uuid, String, Option<Timestamp>)>(
         r#"
         SELECT id, api_key_id, settlement_intent::TEXT, released_at
         FROM usage_reservations
@@ -3384,7 +3391,7 @@ pub async fn recover_quarantined_settlement(
     if let Some(released_at) = released_at {
         tracing::warn!(
             request_id = %reservation_id,
-            %released_at,
+            released_at = %released_at.to_jiff(),
             "collection refused: this reservation was forgiven by an operator"
         );
         summary.forgiven += 1;
@@ -3508,7 +3515,7 @@ pub struct QuarantinedSettlement {
     /// written, so the ledger and the quarantine share one key.
     pub request_id: Uuid,
     pub api_key_id: Uuid,
-    pub quarantined_at: DateTime<Utc>,
+    pub quarantined_at: Timestamp,
     pub settle_attempts: i32,
     /// The admission-verified ceiling; the recovered debit can never exceed it.
     pub reserved_cost_usd: Decimal,
@@ -3527,7 +3534,7 @@ pub async fn quarantined_settlements(
         (
             Uuid,
             Uuid,
-            DateTime<Utc>,
+            Timestamp,
             i32,
             Decimal,
             Option<Decimal>,
@@ -3593,7 +3600,7 @@ pub enum ReservationRelease {
     /// none of the customer's credit. Nothing was debited and nothing was
     /// credited — a release settles a charge that was never taken.
     Released {
-        released_at: DateTime<Utc>,
+        released_at: Timestamp,
         /// Whether the row carried a settlement intent, i.e. whether this was
         /// a debt given up (`--forgive`) or a row that never had a collectable
         /// amount at all.
@@ -3607,7 +3614,7 @@ pub enum ReservationRelease {
     /// This reservation was already released. The idempotent no-op: it writes
     /// nothing and reports the release that stands.
     AlreadyReleased {
-        released_at: DateTime<Utc>,
+        released_at: Timestamp,
         note: Option<String>,
     },
     /// Not a row this command may act on. Carries the operator-facing reason;
@@ -3709,8 +3716,8 @@ pub async fn release_quarantined_reservation(
     let row = sqlx::query_as::<
         _,
         (
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
+            Option<Timestamp>,
             Option<String>,
             bool,
             bool,
@@ -3795,7 +3802,7 @@ pub async fn release_quarantined_reservation(
     // Guarded on `released_at IS NULL` as well as read under the lock: the
     // UPDATE is the one statement that must not be able to overwrite an
     // existing release's note, whatever a future caller does.
-    let released_at = sqlx::query_scalar::<_, DateTime<Utc>>(
+    let released_at = sqlx::query_scalar::<_, Timestamp>(
         r#"
         UPDATE usage_reservations
         SET released_at = NOW(), released_note = $2
@@ -3974,7 +3981,7 @@ struct TelemetryPayload {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct AttemptPayload {
     attempt_no: i16,
-    started_at: DateTime<Utc>,
+    started_at: Timestamp,
     candidate_id: String,
     upstream_provider: String,
     upstream_model: String,
@@ -4358,7 +4365,7 @@ pub async fn admit_key_mint(
     user_id: Uuid,
 ) -> Result<KeyMintAdmission, sqlx::Error> {
     let frozen =
-        sqlx::query_scalar::<_, Option<DateTime<Utc>>>("SELECT frozen_at FROM users WHERE id = $1")
+        sqlx::query_scalar::<_, Option<Timestamp>>("SELECT frozen_at FROM users WHERE id = $1")
             .bind(user_id)
             .fetch_optional(&mut *connection)
             .await?;
@@ -4539,6 +4546,10 @@ mod tests {
         (
             30,
             "5370326b9210dde52c526aedceec281b79619b83e1b4adaf6d1e4cbc96ee894938feb666c8dfae813b3be3b6c56f4f72",
+        ),
+        (
+            31,
+            "574b50c16db8ffdb41c763f98b75234d273dd672df451c1728fc70b5214e9195548a37326399fb0c000693542c3ab677",
         ),
     ];
 

@@ -13,7 +13,7 @@
 //! HMAC proves Stripe sent the event; only this record proves ZeroRouter
 //! priced it (migration `0005_stripe_checkout_intents.sql`).
 
-use chrono::{DateTime, Utc};
+use jiff_sqlx::Timestamp;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -47,7 +47,7 @@ pub struct CheckoutIntent {
     pub currency: String,
     /// Stamped once the purchase has been credited; `None` while the session
     /// is unpaid, abandoned, or paid but not yet delivered.
-    pub settled_at: Option<DateTime<Utc>>,
+    pub settled_at: Option<Timestamp>,
 }
 
 /// Record what a freshly created Checkout Session is worth, before the user is
@@ -93,7 +93,7 @@ pub async fn checkout_intent(
     pool: &PgPool,
     stripe_session_id: &str,
 ) -> Result<Option<CheckoutIntent>, sqlx::Error> {
-    let row = sqlx::query_as::<_, (String, Uuid, i64, Decimal, String, Option<DateTime<Utc>>)>(
+    let row = sqlx::query_as::<_, (String, Uuid, i64, Decimal, String, Option<Timestamp>)>(
         r#"
         SELECT stripe_session_id, user_id, expected_amount_cents, expected_credit_usd,
                currency, settled_at
@@ -158,7 +158,7 @@ pub struct CheckoutIntentSweep {
     /// do and the next pass will do it.
     pub removed: u64,
     /// `created_at` of the oldest row removed — how far the backlog reached.
-    pub oldest: Option<DateTime<Utc>>,
+    pub oldest: Option<Timestamp>,
     /// Summed `expected_credit_usd` of the removed rows: credit that was
     /// quoted and never bought. Not money that moved (by construction none of
     /// these rows was ever credited), so it is an abandonment figure, not a
@@ -249,7 +249,7 @@ pub async fn sweep_expired_checkout_intents(
         transaction.rollback().await?;
         return Ok(None);
     }
-    let removed = sqlx::query_as::<_, (DateTime<Utc>, Decimal)>(
+    let removed = sqlx::query_as::<_, (Timestamp, Decimal)>(
         r#"
         DELETE FROM stripe_checkout_intents
         WHERE stripe_session_id IN (
@@ -452,7 +452,7 @@ pub async fn balance(pool: &PgPool, user_id: Uuid) -> Result<Decimal, sqlx::Erro
 #[derive(Debug, serde::Serialize)]
 pub struct LedgerEntry {
     pub id: i64,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub entry_type: String,
     pub amount_usd: Decimal,
     pub balance_after_usd: Decimal,
@@ -487,7 +487,7 @@ pub async fn ledger_entries(
         _,
         (
             i64,
-            DateTime<Utc>,
+            Timestamp,
             String,
             Decimal,
             Decimal,
@@ -616,8 +616,8 @@ pub async fn unfreeze_account(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx
 pub async fn freeze_state(
     pool: &PgPool,
     user_id: Uuid,
-) -> Result<Option<(DateTime<Utc>, String)>, sqlx::Error> {
-    let row = sqlx::query_as::<_, (Option<DateTime<Utc>>, Option<String>)>(
+) -> Result<Option<(Timestamp, String)>, sqlx::Error> {
+    let row = sqlx::query_as::<_, (Option<Timestamp>, Option<String>)>(
         "SELECT frozen_at, frozen_reason FROM users WHERE id = $1",
     )
     .bind(user_id)
@@ -1310,7 +1310,7 @@ pub struct ReviewQueueRow {
     /// receivable even when it is frozen.
     pub receivable_usd: Option<Decimal>,
     pub frozen: bool,
-    pub frozen_at: Option<DateTime<Utc>>,
+    pub frozen_at: Option<Timestamp>,
     pub frozen_reason: Option<String>,
     /// `refund` entries inside the window.
     pub recent_refunds: i64,
@@ -1346,7 +1346,7 @@ pub async fn review_queue(pool: &PgPool, days: i32) -> Result<Vec<ReviewQueueRow
             Uuid,
             String,
             Decimal,
-            Option<DateTime<Utc>>,
+            Option<Timestamp>,
             Option<String>,
             i64,
             Decimal,
@@ -1451,7 +1451,7 @@ pub async fn review_queue(pool: &PgPool, days: i32) -> Result<Vec<ReviewQueueRow
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct LedgerEntryDetail {
     pub id: i64,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     pub entry_type: String,
     pub amount_usd: Decimal,
     pub balance_after_usd: Decimal,
@@ -1474,7 +1474,7 @@ pub async fn ledger_history(
         _,
         (
             i64,
-            DateTime<Utc>,
+            Timestamp,
             String,
             Decimal,
             Decimal,
@@ -1532,8 +1532,8 @@ pub struct UsageSummary {
     pub output_tokens: i64,
     /// What the customer was billed, summed.
     pub spend_usd: Decimal,
-    pub first_request_at: Option<DateTime<Utc>>,
-    pub last_request_at: Option<DateTime<Utc>>,
+    pub first_request_at: Option<Timestamp>,
+    pub last_request_at: Option<Timestamp>,
 }
 
 /// Metered usage across every key the account has ever held, live or revoked.
@@ -1551,8 +1551,8 @@ pub async fn usage_summary(pool: &PgPool, user_id: Uuid) -> Result<UsageSummary,
                 i64,
                 i64,
                 Decimal,
-                Option<DateTime<Utc>>,
-                Option<DateTime<Utc>>,
+                Option<Timestamp>,
+                Option<Timestamp>,
             ),
         >(
             r#"

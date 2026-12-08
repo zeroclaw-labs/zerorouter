@@ -19,9 +19,9 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use http_body_util::BodyExt;
+use jiff_sqlx::Timestamp;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -135,7 +135,7 @@ async fn post_signed(pool: &PgPool, payload: &str, header: Option<String>) -> (S
 /// POST a correctly signed payload, signed at the current time against the
 /// real clock the handler checks tolerance with.
 async fn post_webhook(pool: &PgPool, payload: &str) -> (StatusCode, Value) {
-    let timestamp = Utc::now().timestamp();
+    let timestamp = jiff::Timestamp::now().as_second();
     let signature = sign(SECRET, timestamp, payload.as_bytes());
     post_signed(pool, payload, Some(signature_header(timestamp, &signature))).await
 }
@@ -227,8 +227,8 @@ async fn reversals(pool: &PgPool, user_id: Uuid) -> Vec<(Decimal, Decimal, Strin
     .expect("reversal ledger rows must query")
 }
 
-async fn freeze_of(pool: &PgPool, user_id: Uuid) -> (Option<DateTime<Utc>>, Option<String>) {
-    query_as::<_, (Option<DateTime<Utc>>, Option<String>)>(
+async fn freeze_of(pool: &PgPool, user_id: Uuid) -> (Option<Timestamp>, Option<String>) {
+    query_as::<_, (Option<Timestamp>, Option<String>)>(
         "SELECT frozen_at, frozen_reason FROM users WHERE id = $1",
     )
     .bind(user_id)
@@ -508,7 +508,7 @@ async fn an_unsigned_or_mis_signed_dispute_does_nothing() {
 
     // A REAL HMAC, over different bytes — the shape a captured-and-edited
     // event has. Nothing about the signature check is relaxed for this test.
-    let timestamp = Utc::now().timestamp();
+    let timestamp = jiff::Timestamp::now().as_second();
     let elsewhere = sign(SECRET, timestamp, b"a different event entirely");
     let (status, body) =
         post_signed(&pool, &event, Some(signature_header(timestamp, &elsewhere))).await;

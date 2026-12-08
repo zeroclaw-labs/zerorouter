@@ -781,7 +781,7 @@ pub fn envelope(parts: &Envelope<'_>) -> Value {
     let mut envelope = json!({
         "id": response_id(parts.request_id),
         "object": "response",
-        "created_at": chrono::Utc::now().timestamp(),
+        "created_at": jiff::Timestamp::now().as_second(),
         "status": status,
         "error": Value::Null,
         "incomplete_details": incomplete_details,

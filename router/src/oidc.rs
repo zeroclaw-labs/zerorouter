@@ -156,7 +156,11 @@ pub fn router() -> Router<WebCtx> {
 
 /// Begin the authorization-code + PKCE flow: persist the single-use login
 /// state and redirect the browser to the provider's authorization endpoint.
-async fn login(State(ctx): State<WebCtx>) -> Result<Response, OidcError> {
+async fn login(
+    State(ctx): State<WebCtx>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Result<Response, OidcError> {
     let Some(settings) = ctx.config.oidc.as_ref() else {
         return Err(OidcError::Unavailable);
     };
@@ -190,19 +194,22 @@ async fn login(State(ctx): State<WebCtx>) -> Result<Response, OidcError> {
         tracing::debug!(error = %error, "expired OIDC state cleanup failed");
     }
 
+    let (signup_source, source_cookie) = crate::signup_source::for_login(&ctx, &headers, &uri);
+
     // The lifetime is bound, not written inline, so the row and the cookie
     // below cannot drift apart. Expiry is measured on the database clock,
     // which is also the clock the callback's `expires_at > NOW()` reads.
     sqlx::query(
         r#"
-        INSERT INTO oidc_states (state, nonce, pkce_verifier, expires_at)
-        VALUES ($1, $2, $3, NOW() + make_interval(secs => $4))
+        INSERT INTO oidc_states (state, nonce, pkce_verifier, expires_at, signup_source)
+        VALUES ($1, $2, $3, NOW() + make_interval(secs => $4), $5)
         "#,
     )
     .bind(state.secret().as_str())
     .bind(nonce.secret().as_str())
     .bind(pkce_verifier.secret().as_str())
     .bind(OIDC_STATE_TTL_SECS as f64)
+    .bind(signup_source)
     .execute(&ctx.pool)
     .await
     .map_err(|_| OidcError::DatabaseUnavailable)?;
@@ -212,6 +219,9 @@ async fn login(State(ctx): State<WebCtx>) -> Result<Response, OidcError> {
     // fixation attempt that replays a stolen authorization response fails even
     // though the DB state row is globally visible to every task instance.
     let mut response = Redirect::to(authorize_url.as_str()).into_response();
+    if let Some(cookie) = source_cookie {
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+    }
     response.headers_mut().append(
         header::SET_COOKIE,
         oidc_state_cookie_header(state.secret(), ctx.config.secure_cookies),
@@ -259,11 +269,11 @@ async fn callback(
 
     // Single use: consume the login state before anything else, so a replayed
     // callback can never be exchanged twice.
-    let consumed = sqlx::query_as::<_, (String, String)>(
+    let consumed = sqlx::query_as::<_, (String, String, Option<serde_json::Value>)>(
         r#"
         DELETE FROM oidc_states
         WHERE state = $1 AND expires_at > NOW()
-        RETURNING nonce, pkce_verifier
+        RETURNING nonce, pkce_verifier, signup_source
         "#,
     )
     .bind(state)
@@ -274,7 +284,7 @@ async fn callback(
     // unusable and the user is standing at a dead end — restart them instead
     // of explaining. A replay lands here too, and lands here empty-handed: the
     // row is gone, so nothing below runs and no session can be minted.
-    let Some((stored_nonce, stored_pkce_verifier)) = consumed else {
+    let Some((stored_nonce, stored_pkce_verifier, signup_source)) = consumed else {
         return Ok(restart_sign_in(&headers, secure_cookies));
     };
 
@@ -344,7 +354,8 @@ async fn callback(
         return Err(OidcError::EmailUnverified);
     }
 
-    let (user_id, is_new) = upsert_user(&ctx.pool, &issuer, &subject, &email).await?;
+    let (user_id, is_new) =
+        upsert_user(&ctx.pool, &issuer, &subject, &email, signup_source).await?;
 
     if is_new && ctx.config.signup_credit_usd > Decimal::ZERO {
         // A failed grant must not fail the login: the account exists, and the
@@ -382,6 +393,10 @@ async fn callback(
     response.headers_mut().append(
         header::SET_COOKIE,
         clear_oidc_state_cookie_header(secure_cookies),
+    );
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        crate::signup_source::clear(secure_cookies),
     );
     // This login worked, so any earlier restart is spent: drop the marker or a
     // later, unrelated failure would be denied its own one restart.
@@ -450,6 +465,7 @@ async fn upsert_user(
     issuer: &str,
     subject: &str,
     email: &str,
+    signup_source: Option<serde_json::Value>,
 ) -> Result<(Uuid, bool), OidcError> {
     let mut transaction = pool
         .begin()
@@ -500,8 +516,8 @@ async fn upsert_user(
     // concurrent `(issuer, subject)` insert) stays a retryable 503.
     let inserted = sqlx::query_scalar::<_, Uuid>(
         r#"
-        INSERT INTO users (id, email, oidc_issuer, oidc_subject)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO users (id, email, oidc_issuer, oidc_subject, signup_source)
+        VALUES ($1, $2, $3, $4, $5)
         ON CONFLICT (email) DO NOTHING
         RETURNING id
         "#,
@@ -510,6 +526,7 @@ async fn upsert_user(
     .bind(email)
     .bind(issuer)
     .bind(subject)
+    .bind(signup_source)
     .fetch_optional(&mut *transaction)
     .await
     .map_err(|_| OidcError::DatabaseUnavailable)?;
@@ -677,7 +694,7 @@ fn clear_oidc_restart_cookie_header(secure: bool) -> HeaderValue {
     })
 }
 
-fn oidc_cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn oidc_cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     for header_value in headers.get_all(header::COOKIE) {
         let raw = header_value.to_str().ok()?;
         for pair in raw.split(';') {
@@ -709,6 +726,47 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_returning_account_keeps_its_original_signup_source() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = PgPool::connect(&url).await.unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+        let subject = Uuid::new_v4().to_string();
+        let email = format!("{subject}@example.invalid");
+        let original = serde_json::json!({"utm_source":"docs"});
+        let (user, new) = upsert_user(
+            &pool,
+            "https://issuer.example",
+            &subject,
+            &email,
+            Some(original.clone()),
+        )
+        .await
+        .unwrap();
+        assert!(new);
+        let (same, new) = upsert_user(
+            &pool,
+            "https://issuer.example",
+            &subject,
+            &email,
+            Some(serde_json::json!({"utm_source":"other"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(same, user);
+        assert!(!new);
+        let source = sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT signup_source FROM users WHERE id = $1",
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(source, original);
+    }
 
     #[test]
     fn email_normalization_trims_and_lowercases() {

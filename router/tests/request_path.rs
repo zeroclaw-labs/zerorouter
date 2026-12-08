@@ -3610,8 +3610,8 @@ async fn non_streaming_deadline_ends_the_walk_instead_of_falling_through() {
 /// Read while the upstream is still stalling, because that is the only moment
 /// it is observable: a request that finishes settles, and the settle destroys
 /// the row this column lives on.
-async fn dispatch_marker(pool: &PgPool, api_key_id: Uuid) -> Option<chrono::DateTime<chrono::Utc>> {
-    query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+async fn dispatch_marker(pool: &PgPool, api_key_id: Uuid) -> Option<jiff_sqlx::Timestamp> {
+    query_scalar::<_, Option<jiff_sqlx::Timestamp>>(
         "SELECT dispatched_at FROM usage_reservations WHERE api_key_id = $1",
     )
     .bind(api_key_id)

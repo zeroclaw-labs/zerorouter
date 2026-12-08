@@ -31,7 +31,6 @@ use axum::{
     http::{Request, StatusCode, header},
     routing::post,
 };
-use chrono::Utc;
 use hmac::{Hmac, Mac};
 use http_body_util::BodyExt;
 use rust_decimal::Decimal;
@@ -382,7 +381,7 @@ async fn post_webhook(pool: &PgPool, payload: &str) -> (StatusCode, Value) {
 async fn post_webhook_against(pool: &PgPool, api_base: &str, payload: &str) -> (StatusCode, Value) {
     // Signed at the current time: the handler checks tolerance against the
     // real clock, so these events are as authentic as Stripe's own.
-    let timestamp = Utc::now().timestamp();
+    let timestamp = jiff::Timestamp::now().as_second();
     let signature = sign(SECRET, timestamp, payload.as_bytes());
     let request = Request::builder()
         .method("POST")
@@ -2892,7 +2891,7 @@ async fn an_unsigned_or_forged_crypto_webhook_credits_nothing() {
         .await
         .expect("pending purchase record must insert");
     let payload = crypto_session_event(&session_id, user_id, "25.00", 2_625, "usd");
-    let timestamp = Utc::now().timestamp();
+    let timestamp = jiff::Timestamp::now().as_second();
 
     // (a) No signature header at all.
     let request = Request::builder()
@@ -2950,7 +2949,7 @@ async fn turning_the_rail_off_does_not_strand_an_already_paid_crypto_session() {
         .await
         .expect("pending purchase record must insert");
     let payload = crypto_session_event(&session_id, user_id, "25.00", 2_625, "usd");
-    let timestamp = Utc::now().timestamp();
+    let timestamp = jiff::Timestamp::now().as_second();
     let signature = sign(SECRET, timestamp, payload.as_bytes());
     let request = Request::builder()
         .method("POST")

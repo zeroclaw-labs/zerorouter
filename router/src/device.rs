@@ -24,7 +24,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use chrono::{DateTime, Utc};
+use jiff_sqlx::Timestamp;
 use serde::{Deserialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -485,7 +485,7 @@ async fn lookup_user_code(
 ) -> Result<Json<serde_json::Value>, PortalDeviceError> {
     let user_code = normalize_user_code(&request.user_code).ok_or(PortalDeviceError::NotFound)?;
     let (client_id, key_name, created_at) =
-        sqlx::query_as::<_, (String, Option<String>, DateTime<Utc>)>(
+        sqlx::query_as::<_, (String, Option<String>, Timestamp)>(
             r#"
             SELECT client_id, key_name, created_at
             FROM device_authorizations
