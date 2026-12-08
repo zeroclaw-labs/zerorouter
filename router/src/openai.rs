@@ -7,7 +7,6 @@ use crate::provider::{
     ChatMessage, ChatResponse, ContentPart, ModelRates, RateSchedule, StopReason, TokenUsage,
     ToolCall,
 };
-use chrono::Utc;
 use rust_decimal::{Decimal, prelude::FromPrimitive};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -1420,7 +1419,7 @@ impl ChatCompletionResponse {
         Self {
             id: request_id,
             object: "chat.completion",
-            created: Utc::now().timestamp(),
+            created: jiff::Timestamp::now().as_second(),
             model,
             choices: vec![CompletionChoice {
                 index: 0,
@@ -1838,7 +1837,7 @@ impl StreamMetadata {
         Self {
             request_id,
             requested_model,
-            created: Utc::now().timestamp(),
+            created: jiff::Timestamp::now().as_second(),
             include_usage,
         }
     }

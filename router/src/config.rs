@@ -1998,7 +1998,7 @@ fn validate_retention_pin(subject: &str, pin: &RetentionPin) -> Result<(), TierC
             });
         }
     }
-    if chrono::NaiveDate::parse_from_str(pin.verified.trim(), "%Y-%m-%d").is_err() {
+    if jiff::civil::Date::strptime("%Y-%m-%d", pin.verified.trim()).is_err() {
         return Err(TierConfigError::InvalidRetentionDate {
             subject: subject.to_owned(),
             verified: pin.verified.clone(),

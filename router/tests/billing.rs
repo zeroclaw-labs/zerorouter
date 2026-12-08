@@ -1769,11 +1769,8 @@ async fn the_dispatch_marker_records_the_first_upstream_call() {
     );
 }
 
-async fn dispatched_at(
-    pool: &PgPool,
-    reservation_id: Uuid,
-) -> Option<chrono::DateTime<chrono::Utc>> {
-    query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+async fn dispatched_at(pool: &PgPool, reservation_id: Uuid) -> Option<jiff_sqlx::Timestamp> {
+    query_scalar::<_, Option<jiff_sqlx::Timestamp>>(
         "SELECT dispatched_at FROM usage_reservations WHERE id = $1",
     )
     .bind(reservation_id)
@@ -1785,10 +1782,7 @@ async fn dispatched_at(
 /// Wait for a fire-and-forget marker to land. Polled rather than awaited
 /// because not awaiting it is the point: the request path never blocks on this
 /// write, so a test cannot either.
-async fn await_dispatch_marker(
-    pool: &PgPool,
-    reservation_id: Uuid,
-) -> chrono::DateTime<chrono::Utc> {
+async fn await_dispatch_marker(pool: &PgPool, reservation_id: Uuid) -> jiff_sqlx::Timestamp {
     for _ in 0..200 {
         if let Some(at) = dispatched_at(pool, reservation_id).await {
             return at;
@@ -2045,8 +2039,8 @@ async fn queued(pool: &PgPool, request_id: Uuid) -> bool {
 async fn release_record(
     pool: &PgPool,
     reservation_id: Uuid,
-) -> Option<(chrono::DateTime<chrono::Utc>, String)> {
-    query_as::<_, (Option<chrono::DateTime<chrono::Utc>>, Option<String>)>(
+) -> Option<(jiff_sqlx::Timestamp, String)> {
+    query_as::<_, (Option<jiff_sqlx::Timestamp>, Option<String>)>(
         "SELECT released_at, released_note FROM usage_reservations WHERE id = $1",
     )
     .bind(reservation_id)
