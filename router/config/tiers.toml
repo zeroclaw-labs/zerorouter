@@ -1237,21 +1237,37 @@ output_per_mtok = 25.00
 [tiers."openai/gpt-5.6-sol"]
 
 [tiers."openai/gpt-5.6-sol".rates]
-input_per_mtok = 4.00
-cached_input_per_mtok = 0.40
-output_per_mtok = 20.00
+input_per_mtok = 5.00
+cached_input_per_mtok = 0.50
+output_per_mtok = 30.00
 
 # Note the output rate does NOT simply double the way input and cached do:
-# 20.00 becomes 30.00, not 40.00. Every number here is transcribed, not
-# derived — the family shares a boundary, not a multiplier. (OpenAI cut this
-# model's rates across both bands on or before 2026-08-31: base 5/0.5/30 ->
-# 4/0.4/20, long-context 10/1/45 -> 8/0.8/30. The lane stays priced at cost,
-# so the cut passes through to the customer.)
+# 30.00 becomes 45.00, not 60.00. Every number here is transcribed, not
+# derived — the family shares a boundary, not a multiplier.
+#
+# RESTORED TO LIST PRICE 2026-12-08. The 4/0.4/20 (long-context 8/0.8/30)
+# this lane carried from 2026-08-31 was recorded as a price CUT; it was a
+# PROMOTION. OpenAI's model page said so in the same paragraph — "GPT-5.6
+# Sol's promotional pricing is available at least through November 21, 2026",
+# later "until November 30, 2026" — and from 2026-12-01 it reads "Input $5.00 /
+# Cached input $0.50 / Cache writes $6.25 / Output $30.00" with the promotion
+# text gone (developers.openai.com/api/docs/models/gpt-5.6-sol). Long context
+# is 10/1/45 (">272K input tokens are priced at 2x input and 1.5x output for
+# the full request"). Between 2026-12-01 and this change the lane billed
+# customers the promotional rate against a basis it no longer paid; the
+# nightly catalog-drift reported it as BASIS DRIFT 0.67x. When a vendor
+# rate is marked promotional, record its end date beside it.
+#
+# Cache writes ($6.25 here, $12.50 past the boundary) are NOT declared: a
+# cache-write price on a non-Messages wire is refused structurally (see
+# `CacheWritePricedOffMessagesWire`), and settlement bills undeclared writes
+# at the input rate. OpenAI bills them at 1.25x input, so that quarter is
+# currently absorbed — a known gap tracked separately, not fixed here.
 [[tiers."openai/gpt-5.6-sol".rates.conditional]]
 min_prompt_tokens = 272000
-input_per_mtok = 8.00
-cached_input_per_mtok = 0.80
-output_per_mtok = 30.00
+input_per_mtok = 10.00
+cached_input_per_mtok = 1.00
+output_per_mtok = 45.00
 
 [[tiers."openai/gpt-5.6-sol".candidates]]
 id = "openai/gpt-5.6-sol"
@@ -1265,15 +1281,15 @@ input_modalities = ["text", "image"]
 tool_call = true
 
 [tiers."openai/gpt-5.6-sol".candidates.rates]
-input_per_mtok = 4.00
-cached_input_per_mtok = 0.40
-output_per_mtok = 20.00
+input_per_mtok = 5.00
+cached_input_per_mtok = 0.50
+output_per_mtok = 30.00
 
 [[tiers."openai/gpt-5.6-sol".candidates.rates.conditional]]
 min_prompt_tokens = 272000
-input_per_mtok = 8.00
-cached_input_per_mtok = 0.80
-output_per_mtok = 30.00
+input_per_mtok = 10.00
+cached_input_per_mtok = 1.00
+output_per_mtok = 45.00
 
 [tiers."anthropic/claude-fable-5"]
 
@@ -1989,10 +2005,18 @@ model = "accounts/fireworks/models/kimi-k3"
 # second is a rounded marketing rendering that matches no exact power-of-two
 # figure and is not treated as a competing claim. If a long request ever fails
 # near the top of the window, that "1040k" is the number to go and re-read.
-# max_output_tokens matches the vendor's own documented request example exactly.
+# max_output_tokens was 131,072 until 2026-12-08, copied from the vendor's
+# request example — an example, not a cap. Fireworks has since documented the
+# limit (between 2026-09-03 and 2026-09-17, on fireworks.ai/models/fireworks/
+# kimi-k3): it "allows generation up to the full context window. If prompt plus
+# `max_tokens` exceeds the context length, `max_tokens` is lowered to fit
+# rather than erroring." Moonshot's own API doc agrees: max_completion_tokens
+# for Kimi K3 "defaults to 131072 and can be set up to 1048576". Two vendor
+# statements, so this is a real cap that happens to equal the window, not the
+# window-echoing figure the header rejects.
 [tiers."fireworks/kimi-k3".candidates.metadata]
 context_window = 1048576
-max_output_tokens = 131072
+max_output_tokens = 1048576
 input_modalities = ["text", "image"]
 tool_call = true
 
@@ -2689,8 +2713,9 @@ output_per_mtok = 18.00
 # Groq sells latency. Its own model table publishes a tokens-per-second figure
 # beside every price, which no other vendor in this file does, and the three
 # lanes below run at ~500, ~1000 and ~500 t/s. That is the entire reason to
-# carry them: none of these three models is scarce — `openai/gpt-oss-120b` is
-# also on Together at the identical $0.15/$0.60 — and what Groq adds is not a
+# carry them: none of these three models is scarce — `openai/gpt-oss-120b` was
+# also on Together at the identical $0.15/$0.60 when these lanes were added
+# (Groq has since repriced; see REPRICED below) — and what Groq adds is not a
 # cheaper token but a faster one.
 #
 # THREE LANES IS THE WHOLE OF GROQ'S GENERAL-PURPOSE CHAT CATALOG, not a
@@ -2728,12 +2753,25 @@ output_per_mtok = 18.00
 # and Together no `source_provider_key` is declared — and that is a coincidence
 # of naming rather than a rule, exactly as `providers.rs` says.
 #
-# THE CACHED RATES COME FROM A PUBLISHED FORMULA, NOT A PUBLISHED NUMBER. Groq's
-# prompt-caching page states one blanket rule — "There is a 50% discount for
-# cached input tokens" — and prints no per-model cached figure anywhere. Half of
-# each input rate is therefore what is recorded below, and models.dev's
-# independent per-model figures (0.075, 0.0375, 0.30) agree with that
-# arithmetic exactly, which is the triple agreement this file wants.
+# REPRICED 2026-12-08. Groq raised both gpt-oss lanes between 2026-11-29 and
+# 2026-12-01, with no changelog entry: the same table now reads "$0.33 input
+# $0.71 output" for gpt-oss-120b and "$0.17 input $0.36 output" for gpt-oss-20b
+# (was 0.15/0.60 and 0.075/0.30). The window is bounded by archived captures of
+# Groq's own pages; models.dev's automated sync picked it up on 2026-12-01 and
+# the nightly catalog-drift reported it as BASIS DRIFT. These lanes ship dark
+# (below), so nothing was billed at the old basis. The qwen lane was not
+# repriced.
+#
+# THE GPT-OSS CACHED RATES ARE NOW PUBLISHED PER MODEL. When these lanes were
+# added Groq printed no per-model cached figure, only the blanket rule on its
+# prompt-caching page — "There is a 50% discount for cached input tokens" — and
+# half of each input rate was recorded. Since the repricing each model page
+# prints one: "Input $0.33 · Cached Input $0.17 · Output $0.71" and "Input $0.17
+# · Cached Input $0.09 · Output $0.36". Those are the formula rounded UP to the
+# cent (0.165 -> 0.17, 0.085 -> 0.09); the vendor's printed figure is what is
+# recorded below, and models.dev carries the same two. Only a billing line would
+# show whether Groq charges the rounded figure or the exact half, and recording
+# the higher one errs toward markup rather than loss.
 #
 # One caveat that the arithmetic hides, recorded here because it will look like
 # an error later: the same page limits caching to `gpt-oss-20b`,
@@ -2764,9 +2802,9 @@ output_per_mtok = 18.00
 [tiers."groq/gpt-oss-120b"]
 
 [tiers."groq/gpt-oss-120b".rates]
-input_per_mtok = 0.15
-cached_input_per_mtok = 0.075
-output_per_mtok = 0.60
+input_per_mtok = 0.33
+cached_input_per_mtok = 0.17
+output_per_mtok = 0.71
 
 [[tiers."groq/gpt-oss-120b".candidates]]
 id = "groq/gpt-oss-120b"
@@ -2788,18 +2826,18 @@ input_modalities = ["text"]
 tool_call = true
 
 [tiers."groq/gpt-oss-120b".candidates.rates]
-input_per_mtok = 0.15
-cached_input_per_mtok = 0.075
-output_per_mtok = 0.60
+input_per_mtok = 0.33
+cached_input_per_mtok = 0.17
+output_per_mtok = 0.71
 
 # The cheapest lane in the entire catalog on both dimensions, and the fastest
 # thing in it at ~1000 t/s.
 [tiers."groq/gpt-oss-20b"]
 
 [tiers."groq/gpt-oss-20b".rates]
-input_per_mtok = 0.075
-cached_input_per_mtok = 0.0375
-output_per_mtok = 0.30
+input_per_mtok = 0.17
+cached_input_per_mtok = 0.09
+output_per_mtok = 0.36
 
 [[tiers."groq/gpt-oss-20b".candidates]]
 id = "groq/gpt-oss-20b"
@@ -2813,9 +2851,9 @@ input_modalities = ["text"]
 tool_call = true
 
 [tiers."groq/gpt-oss-20b".candidates.rates]
-input_per_mtok = 0.075
-cached_input_per_mtok = 0.0375
-output_per_mtok = 0.30
+input_per_mtok = 0.17
+cached_input_per_mtok = 0.09
+output_per_mtok = 0.36
 
 # THE ONLY GROQ LANE THAT TAKES IMAGES, and the only one whose max output is
 # genuinely modest. Groq's table gives it a 20 MB max file size where the
@@ -2988,14 +3026,16 @@ id = "together/qwen3.6-plus"
 provider = "together"
 model = "Qwen/Qwen3.6-Plus"
 
-# models.dev's 500,000 max output is half the window, which is the shape of a
-# real cap rather than the window-echoing figure that disqualified MiniMax M3's
-# and grok-4.6's. Together publishes no output cap, so it is not a second claim
-# in conflict — it is silence, and the header's rule is that a field is declared
-# where the sources agree or where the vendor is merely less precise.
+# max_output_tokens was 500,000 until 2026-12-08: models.dev's figure, added
+# there with no source cited, and copied here on the reasoning that half the
+# window looked like a real cap. It was not. models.dev retracted it on
+# 2026-10-20 against the model maker's own page — Alibaba Model Studio lists
+# Qwen3.6-Plus at "Max Output Length 65536" — and Together, which publishes no
+# cap, documents this model as a passthrough to its maker, so the maker's limit
+# is the one that applies.
 [tiers."together/qwen3.6-plus".candidates.metadata]
 context_window = 1000000
-max_output_tokens = 500000
+max_output_tokens = 65536
 input_modalities = ["text"]
 tool_call = true
 
