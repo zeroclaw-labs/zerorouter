@@ -11,7 +11,7 @@ use axum::{
     http::{HeaderValue, Method, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
+use jiff_sqlx::Timestamp;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -132,11 +132,11 @@ pub async fn create_session(
     pool: &PgPool,
     user_id: Uuid,
     ttl: std::time::Duration,
-) -> Result<(String, DateTime<Utc>), sqlx::Error> {
+) -> Result<(String, Timestamp), sqlx::Error> {
     let token = generate_session_token();
     let ttl_seconds = i64::try_from(ttl.as_secs())
         .map_err(|_| sqlx::Error::Protocol("session lifetime exceeds the database range".into()))?;
-    let expires_at = sqlx::query_scalar::<_, DateTime<Utc>>(
+    let expires_at = sqlx::query_scalar::<_, Timestamp>(
         r#"
         INSERT INTO portal_sessions (id, user_id, token_hash, expires_at)
         VALUES ($1, $2, $3, NOW() + ($4 * INTERVAL '1 second'))

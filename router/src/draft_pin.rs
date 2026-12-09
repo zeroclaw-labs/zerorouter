@@ -2072,7 +2072,7 @@ pub fn resolve_verified(
     let Some(value) = candidate else {
         return Err(VerifiedError::Missing);
     };
-    if chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_err() {
+    if jiff::civil::Date::strptime("%Y-%m-%d", value).is_err() {
         return Err(VerifiedError::Malformed(value.to_owned()));
     }
     Ok(value.to_owned())

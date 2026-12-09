@@ -1,6 +1,5 @@
 use std::str::FromStr;
 
-use chrono::Utc;
 use rust_decimal::Decimal;
 use sqlx_core::{
     query::query, query_as::query_as, query_scalar::query_scalar, sql_str::AssertSqlSafe,
@@ -363,7 +362,7 @@ async fn settled_row_carries_estimate_and_select_telemetry() {
     let attempts = vec![
         AttemptRecord {
             attempt_no: 1,
-            started_at: Utc::now(),
+            started_at: jiff::Timestamp::now().into(),
             candidate_id: "openai/loser".to_owned(),
             upstream_provider: "openai".to_owned(),
             upstream_model: "loser-model".to_owned(),
@@ -378,7 +377,7 @@ async fn settled_row_carries_estimate_and_select_telemetry() {
         },
         AttemptRecord {
             attempt_no: 2,
-            started_at: Utc::now(),
+            started_at: jiff::Timestamp::now().into(),
             candidate_id: "openai/winner".to_owned(),
             upstream_provider: "openai".to_owned(),
             upstream_model: "winner-model".to_owned(),
@@ -600,7 +599,7 @@ async fn a_partly_unknown_attempt_cogs_sum_reports_itself_as_a_lower_bound() {
     fn loser(attempt_no: i16, tokens: AttemptTokens, cost: Option<Decimal>) -> AttemptRecord {
         AttemptRecord {
             attempt_no,
-            started_at: Utc::now(),
+            started_at: jiff::Timestamp::now().into(),
             candidate_id: format!("openai/loser-{attempt_no}"),
             upstream_provider: "openai".to_owned(),
             upstream_model: "loser-model".to_owned(),
@@ -737,7 +736,7 @@ async fn request_attempts_are_append_only_and_one_served_per_request() {
             telemetry: sentinel_telemetry(),
             attempts: vec![AttemptRecord {
                 attempt_no: 1,
-                started_at: Utc::now(),
+                started_at: jiff::Timestamp::now().into(),
                 candidate_id: "openai/winner".to_owned(),
                 upstream_provider: "openai".to_owned(),
                 upstream_model: "winner-model".to_owned(),
@@ -1691,4 +1690,30 @@ async fn provider_cogs_split_served_from_walk_and_count_the_unpriced() {
         row.unpriced_rows, 1,
         "the basis-less row is counted, not hidden"
     );
+}
+
+#[tokio::test]
+async fn legacy_timestamp_values_round_trip_through_json_and_postgres() {
+    let Ok(url) = std::env::var("DATABASE_URL") else {
+        return;
+    };
+    let pool = PgPool::connect(&url).await.unwrap();
+    // An existing credential can have a numeric offset and subsecond precision.
+    let original: jiff_sqlx::Timestamp =
+        serde_json::from_str(r#""2026-08-11T23:59:59.123456-07:00""#).unwrap();
+    let read = query_scalar::<_, jiff_sqlx::Timestamp>("SELECT $1::timestamptz")
+        .bind(original)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(read, original);
+    assert_eq!(
+        serde_json::to_value(read).unwrap(),
+        "2026-08-12T06:59:59.123456Z"
+    );
+    let day = query_scalar::<_, jiff_sqlx::Date>("SELECT DATE '2024-02-29'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(day).unwrap(), "2024-02-29");
 }

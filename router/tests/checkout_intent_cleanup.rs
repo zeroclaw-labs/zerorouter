@@ -19,7 +19,6 @@ use axum::{
     body::Body,
     http::{Request, StatusCode, header},
 };
-use chrono::Utc;
 use hmac::{Hmac, Mac};
 use http_body_util::BodyExt;
 use rust_decimal::Decimal;
@@ -558,7 +557,7 @@ async fn post_webhook(pool: &PgPool, session_id: &str, user_id: Uuid) -> (Status
         }}
     })
     .to_string();
-    let timestamp = Utc::now().timestamp();
+    let timestamp = jiff::Timestamp::now().as_second();
     let signature = sign(SECRET, timestamp, payload.as_bytes());
     let request = Request::builder()
         .method("POST")

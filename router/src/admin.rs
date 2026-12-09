@@ -337,7 +337,7 @@ pub struct MintKeyArgs {
     /// `list-keys` still REPORTS the credit limit, so a refusal can be
     /// diagnosed without being able to cause one.
     #[arg(long, value_parser = parse_expires_at)]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub expires_at: Option<jiff_sqlx::Timestamp>,
 }
 
 /// Parse `--expires-at` as RFC 3339 and refuse an instant already past.
@@ -346,14 +346,15 @@ pub struct MintKeyArgs {
 /// mistake — a wrong year, a local time typed as UTC — and failing at the
 /// command line is far cheaper than handing over a key that is refused on
 /// first use.
-fn parse_expires_at(value: &str) -> Result<chrono::DateTime<chrono::Utc>, String> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(value.trim())
-        .map_err(|error| format!("expires-at must be an RFC 3339 instant: {error}"))?
-        .with_timezone(&chrono::Utc);
-    if parsed <= chrono::Utc::now() {
+fn parse_expires_at(value: &str) -> Result<jiff_sqlx::Timestamp, String> {
+    let parsed = value
+        .trim()
+        .parse::<jiff::Timestamp>()
+        .map_err(|error| format!("expires-at must be an RFC 3339 instant: {error}"))?;
+    if parsed <= jiff::Timestamp::now() {
         return Err(format!("expires-at {parsed:?} is already in the past"));
     }
-    Ok(parsed)
+    Ok(parsed.into())
 }
 
 #[derive(Debug, Args)]
@@ -530,7 +531,7 @@ struct KeyMetadata {
     default_priority: Option<String>,
     /// When the key stops authenticating; `null` never expires (migration
     /// 0023). Settable at mint by `--expires-at`.
-    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    expires_at: Option<jiff_sqlx::Timestamp>,
     /// The CUSTOMER's own budget for this key and the cadence it resets on
     /// (migration 0023). Reported here but deliberately NOT settable from this
     /// CLI — see [`MintKeyArgs::expires_at`] for why the two 0023 fields are
@@ -539,8 +540,8 @@ struct KeyMetadata {
     credit_limit_usd: Option<Decimal>,
     credit_limit_window: Option<String>,
     disabled: bool,
-    created_at: chrono::DateTime<chrono::Utc>,
-    last_used_at: Option<chrono::DateTime<chrono::Utc>>,
+    created_at: jiff_sqlx::Timestamp,
+    last_used_at: Option<jiff_sqlx::Timestamp>,
 }
 
 pub async fn run(args: AdminArgs) -> Result<()> {
@@ -651,21 +652,14 @@ async fn user_status(pool: &PgPool, args: UserStatusArgs) -> Result<()> {
     // answer "why is this customer being refused?", and a freeze is now one of
     // the answers. Listing every frozen account is the review workflow's job,
     // not this one's.
-    let Some((user_id, balance, frozen_at, frozen_reason)) = sqlx::query_as::<
-        _,
-        (
-            Uuid,
-            Decimal,
-            Option<chrono::DateTime<chrono::Utc>>,
-            Option<String>,
-        ),
-    >(
-        "SELECT id, credit_balance_usd, frozen_at, frozen_reason FROM users WHERE email = $1",
-    )
-    .bind(&email)
-    .fetch_optional(pool)
-    .await
-    .context("failed to resolve user")?
+    let Some((user_id, balance, frozen_at, frozen_reason)) =
+        sqlx::query_as::<_, (Uuid, Decimal, Option<jiff_sqlx::Timestamp>, Option<String>)>(
+            "SELECT id, credit_balance_usd, frozen_at, frozen_reason FROM users WHERE email = $1",
+        )
+        .bind(&email)
+        .fetch_optional(pool)
+        .await
+        .context("failed to resolve user")?
     else {
         bail!("no user with email {email}")
     };
@@ -1056,8 +1050,9 @@ async fn disputes_release_reservation(
             bail!("refused to release {}: {reason}", args.request_id)
         }
         ReservationRelease::AlreadyReleased { released_at, .. } => bail!(
-            "reservation {} was already released at {released_at}",
-            args.request_id
+            "reservation {} was already released at {}",
+            args.request_id,
+            released_at.to_jiff()
         ),
         ReservationRelease::Released { .. } => Ok(()),
     }
@@ -1198,8 +1193,8 @@ async fn list_byok_keys(pool: &PgPool, args: ListByokKeysArgs) -> Result<()> {
             String,
             String,
             String,
-            chrono::DateTime<chrono::Utc>,
-            Option<chrono::DateTime<chrono::Utc>>,
+            jiff_sqlx::Timestamp,
+            Option<jiff_sqlx::Timestamp>,
         ),
     >(
         r#"
@@ -1254,12 +1249,12 @@ async fn list_key_metadata(pool: &PgPool, email: Option<String>) -> Result<Vec<K
             Decimal,
             i32,
             Option<String>,
-            Option<chrono::DateTime<chrono::Utc>>,
+            Option<jiff_sqlx::Timestamp>,
             Option<Decimal>,
             Option<String>,
             bool,
-            chrono::DateTime<chrono::Utc>,
-            Option<chrono::DateTime<chrono::Utc>>,
+            jiff_sqlx::Timestamp,
+            Option<jiff_sqlx::Timestamp>,
         ),
     >(
         r#"
@@ -1722,7 +1717,9 @@ async fn discover(args: DiscoverArgs) -> Result<()> {
     // The clock is read here, once, and handed to the pure core so the recency
     // window is a property of when the command ran rather than of anything the
     // discovery logic reaches for itself.
-    let today = chrono::Utc::now().date_naive();
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
     let candidates = discover_from_inventory(&catalog, &source, today, args.new_since_days);
 
     if args.json {
@@ -2157,13 +2154,15 @@ fn sanitize_subject(subject: &str) -> String {
 ///
 /// Advisory only — it never touches the exit code. See `--max-age-days`.
 fn report_stale_claims(checks: &[crate::retention::ProviderCheck], max_age_days: i64) {
-    let today = chrono::Utc::now().date_naive();
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
     let stale: Vec<_> = checks
         .iter()
         .filter_map(|found| {
             let verified =
-                chrono::NaiveDate::parse_from_str(found.pin.verified.trim(), "%Y-%m-%d").ok()?;
-            let age = (today - verified).num_days();
+                jiff::civil::Date::strptime("%Y-%m-%d", found.pin.verified.trim()).ok()?;
+            let age = today.duration_since(verified).as_hours() / 24;
             (age > max_age_days).then_some((found, age))
         })
         .collect();

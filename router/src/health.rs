@@ -216,7 +216,6 @@ impl WalkLedger {
 #[cfg(test)]
 mod tests {
     use crate::provider::ModelRates;
-    use chrono::Utc;
 
     use super::*;
     use crate::config::ModelMetadata;
@@ -243,7 +242,7 @@ mod tests {
     fn attempt(provider: &str, model: &str, outcome: &str) -> AttemptRecord {
         AttemptRecord {
             attempt_no: 1,
-            started_at: Utc::now(),
+            started_at: jiff::Timestamp::now().into(),
             candidate_id: format!("{provider}/{model}"),
             upstream_provider: provider.to_owned(),
             upstream_model: model.to_owned(),
