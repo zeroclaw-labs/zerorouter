@@ -2060,7 +2060,7 @@ const PASS_THROUGH_TIERS: [&str; 34] = [
     // Vertex price is the same number. That makes a wrong basis here invisible
     // to the eye — the failure mode is someone pointing a candidate at a
     // regional endpoint, which costs 10% more, while these tables still read
-    // 0.75/3.75. See the section header in `tiers.toml`.
+    // 1.50/7.50. See the section header in `tiers.toml`.
     "vertex/gemini-3.7-flash",
     "vertex/gemini-3.5-flash-lite",
     "vertex/gemini-3.1-pro-preview",
