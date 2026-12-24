@@ -1335,13 +1335,18 @@ output_per_mtok = 50.00
 # Rates and metadata below are transcribed from models.dev, the same source
 # `admin catalog-drift` reconciles against, so CI checks them the way it checks
 # every other pin. The two Flash models are flat-priced there: no `tiers` key.
+#
+# 3.7 and 3.8 Flash sold at half price (0.75/0.075/3.75) through 2026-12-31. The
+# rates here and on the two `vertex/*` lanes are the ones Google lists from
+# 2027-01-01, read on 2026-12-24 from cloud.google.com/model-garden/pricing and
+# aistudio.google.com/docs/pricing.
 
 [tiers."google/gemini-3.7-flash"]
 
 [tiers."google/gemini-3.7-flash".rates]
-input_per_mtok = 0.75
-cached_input_per_mtok = 0.075
-output_per_mtok = 3.75
+input_per_mtok = 1.50
+cached_input_per_mtok = 0.15
+output_per_mtok = 7.50
 
 [[tiers."google/gemini-3.7-flash".candidates]]
 id = "google/gemini-3.7-flash"
@@ -1355,9 +1360,9 @@ input_modalities = ["text", "image"]
 tool_call = true
 
 [tiers."google/gemini-3.7-flash".candidates.rates]
-input_per_mtok = 0.75
-cached_input_per_mtok = 0.075
-output_per_mtok = 3.75
+input_per_mtok = 1.50
+cached_input_per_mtok = 0.15
+output_per_mtok = 7.50
 
 [tiers."google/gemini-3.5-flash-lite"]
 
@@ -2578,12 +2583,12 @@ output_per_mtok = 5.00
 # THE GLOBAL ENDPOINT IS LOAD-BEARING FOR THAT CLAIM, and it is the single most
 # likely thing for someone to "fix" later by pinning a region. Google's pricing
 # page carries a "Non-global" row for each Flash model at exactly 10% above the
-# global one (3.7 Flash: 0.825/4.125 against 0.75/3.75; 3.5 Flash-Lite:
+# global one (3.7 Flash: 1.65/8.25 against 1.50/7.50; 3.5 Flash-Lite:
 # 0.33/2.75 against 0.30/2.50), and a footnote dating the split: "For non-global
 # endpoints, pricing will go into effect for the Generally available Gemini 3 and
 # later families of models on July 1, 2026." That date has passed. So dialling
 # `us-central1-aiplatform.googleapis.com` instead of the global endpoint would
-# raise this lane's cost basis 10% while these tables still said 0.75, and the
+# raise this lane's cost basis 10% while these tables still said 1.50, and the
 # catalog's own invariant (basis <= sell) would NOT catch it — both sides are
 # written here, so they would simply both be wrong together and ZeroRouter would
 # sell every Vertex token below what Google invoices. `base_url` in
@@ -2621,9 +2626,9 @@ output_per_mtok = 5.00
 [tiers."vertex/gemini-3.7-flash"]
 
 [tiers."vertex/gemini-3.7-flash".rates]
-input_per_mtok = 0.75
-cached_input_per_mtok = 0.075
-output_per_mtok = 3.75
+input_per_mtok = 1.50
+cached_input_per_mtok = 0.15
+output_per_mtok = 7.50
 
 [[tiers."vertex/gemini-3.7-flash".candidates]]
 id = "vertex/gemini-3.7-flash"
@@ -2637,9 +2642,9 @@ input_modalities = ["text", "image"]
 tool_call = true
 
 [tiers."vertex/gemini-3.7-flash".candidates.rates]
-input_per_mtok = 0.75
-cached_input_per_mtok = 0.075
-output_per_mtok = 3.75
+input_per_mtok = 1.50
+cached_input_per_mtok = 0.15
+output_per_mtok = 7.50
 
 [tiers."vertex/gemini-3.5-flash-lite"]
 
@@ -3159,9 +3164,9 @@ output_per_mtok = 25.00
 [tiers."vertex/gemini-3.8-flash"]
 
 [tiers."vertex/gemini-3.8-flash".rates]
-input_per_mtok = 0.75
-cached_input_per_mtok = 0.075
-output_per_mtok = 3.75
+input_per_mtok = 1.50
+cached_input_per_mtok = 0.15
+output_per_mtok = 7.50
 
 [[tiers."vertex/gemini-3.8-flash".candidates]]
 id = "vertex/gemini-3.8-flash"
@@ -3179,9 +3184,9 @@ input_modalities = ["text", "image"]
 tool_call = true
 
 [tiers."vertex/gemini-3.8-flash".candidates.rates]
-input_per_mtok = 0.75
-cached_input_per_mtok = 0.075
-output_per_mtok = 3.75
+input_per_mtok = 1.50
+cached_input_per_mtok = 0.15
+output_per_mtok = 7.50
 
 [tiers."vertex/gemini-3.8-flash".retention]
 posture = "standard"
